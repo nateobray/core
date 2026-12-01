@@ -470,6 +470,7 @@ class Table
                     && $isColumnFound
                     && 'obray\\data\\types\\' . $type != $selectedClassCol->propertyClass
                     && !$this->columnSqlDefinitionsMatch($type, $selectedClassCol->propertyClass, str_replace('col_', '', $selectedClassCol->name))
+                    && !$this->unsignedDecimalZeroDefaultMatches($row['Create Table'], $selectedClassCol->propertyClass, $column['name'])
                 ) {
 
                     //print_r(('obray\\data\\types\\' . $type)::createSQL($column['name']) . "\n");
@@ -754,6 +755,19 @@ class Table
         }
 
         return $this->normalizeColumnSql($currentTypeClass::createSQL($columnName)) === $this->normalizeColumnSql($definedTypeClass::createSQL($columnName));
+    }
+
+    private function unsignedDecimalZeroDefaultMatches(string $createTable, string $definedTypeClass, string $columnName): bool
+    {
+        // The inferred DECIMAL class loses UNSIGNED. Compare the stored DDL for
+        // this definition before proposing a redundant ALTER.
+        $column = preg_quote('`' . $columnName . '`', '/');
+        $definition = $column . '\s+DECIMAL\((\d+),\s*(\d+)\)\s+UNSIGNED\s+NOT NULL\s+DEFAULT\s+(?:0(?:\.0+)?|\'0(?:\.0+)?\')';
+        if (!preg_match('/\A' . $definition . '\s*\z/i', $definedTypeClass::createSQL($columnName), $defined)) {
+            return false;
+        }
+        return preg_match('/^\h*' . $definition . '\h*,?\h*\r?$/im', $createTable, $stored) === 1
+            && $stored[1] === $defined[1] && $stored[2] === $defined[2];
     }
 
     private function normalizeColumnSql(string $sql): string

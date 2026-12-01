@@ -120,6 +120,18 @@ namespace {
         }
     }
 
+    final class UnsignedPackageWeight extends \obray\data\types\Decimal18_5
+    {
+        public const UNSIGNED = true;
+    }
+
+    final class MigrationPackage extends \obray\data\DBO
+    {
+        public const TABLE = 'migration_packages';
+        public \obray\data\types\PrimaryKey $col_package_id;
+        public UnsignedPackageWeight $col_weight;
+    }
+
     // ---------------------------------------------------------------------------
     // DDL helpers
     // ---------------------------------------------------------------------------
@@ -305,6 +317,31 @@ namespace {
     assert_mig(count($conn->runSql) === 1, 'assume_yes should execute the schema SQL.');
     assert_mig(stripos($output, 'Are you sure') === false, 'assume_yes should not prompt for confirmation.');
     assert_mig(stripos($output, '[ASSUME YES]') !== false, 'assume_yes should be visible in output.');
+
+    foreach ([
+        "decimal(18,5) unsigned NOT NULL DEFAULT '0.00000'" => 0,
+        'decimal(18,5) unsigned NOT NULL DEFAULT 0.00000' => 0,
+        "decimal(10,2) NOT NULL DEFAULT '0.00'" => 1,
+        "decimal(18,5) NOT NULL DEFAULT '0.00000'" => 1,
+        "decimal(18,4) unsigned NOT NULL DEFAULT '0.0000'" => 1,
+        "decimal(18,5) unsigned DEFAULT '0.00000'" => 1,
+        "decimal(18,5) unsigned NOT NULL DEFAULT '1.00000'" => 1,
+    ] as $definition => $expected) {
+        $conn = new MigrationFakeDBConn();
+        $conn->setShowCreateTable('migration_packages', "CREATE TABLE `migration_packages` (\n"
+            . "  `package_id` int(11) unsigned NOT NULL AUTO_INCREMENT,\n"
+            . "  `weight` $definition,\n"
+            . "  PRIMARY KEY (`package_id`)\n"
+            . ") ENGINE=InnoDB");
+        $t = new TestableTable($conn);
+        $t->runUpdateTable('migration_packages', MigrationPackage::class);
+        assert_mig(count($t->alteredColumns) === $expected, "Unexpected ALTER count for $definition");
+        assert_mig($t->getSummary()['columns_mismatched'] === $expected, "Unexpected mismatch count for $definition");
+        if ($expected) {
+            assert_mig($t->alteredColumns === ['`weight` DECIMAL(18,5) UNSIGNED NOT NULL DEFAULT 0'],
+                'Weight drift should plan the exact target definition.');
+        }
+    }
 
     echo "Migration detection tests passed\n";
 }
